@@ -1,6 +1,7 @@
 import secrets
 
 import redis
+from redis.exceptions import WatchError
 
 from app.core.config import settings
 
@@ -18,22 +19,39 @@ class ChallengeStore:
 
     def create(self, agent_id: str, ttl: int = 60) -> str:
         challenge = secrets.token_urlsafe(32)
+
         self.redis.setex(
             f"agent:challenge:{agent_id}",
             ttl,
             challenge,
         )
+
         return challenge
 
     def consume(self, agent_id: str, challenge: str) -> bool:
         key = f"agent:challenge:{agent_id}"
-        stored = self.redis.get(key)
 
-        if stored is None or not secrets.compare_digest(stored, challenge):
-            return False
+        with self.redis.pipeline() as pipe:
+            while True:
+                try:
+                    pipe.watch(key)
+                    stored = pipe.get(key)
 
-        self.redis.delete(key)
-        return True
+                    if (
+                        stored is None
+                        or not secrets.compare_digest(stored, challenge)
+                    ):
+                        pipe.unwatch()
+                        return False
+
+                    pipe.multi()
+                    pipe.delete(key)
+                    result = pipe.execute()
+
+                    return result[0] == 1
+
+                except WatchError:
+                    continue
 
 
 challenge_store = ChallengeStore()
