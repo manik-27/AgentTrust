@@ -58,7 +58,7 @@ def test_audit_api_pagination(client):
     token = create_access_token(agent_ids[0], ["agents:read"])
 
     response = client.get(
-        "/api/v1/audit/logs?limit=2&offset=0",
+        "/api/v1/audit/admin/logs?limit=2&offset=0",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -68,3 +68,25 @@ def test_audit_api_pagination(client):
     assert data["limit"] == 2
     assert data["offset"] == 0
     assert data["total"] == 3
+
+
+def test_agent_cannot_access_another_agents_audit_logs(client):
+    own_agent_id = create_agent(client, "Own Audit Agent")
+    other_agent_id = create_agent(client, "Other Audit Agent")
+    token = create_access_token(own_agent_id, ["agents:read"])
+
+    response = client.get(
+        f"/api/v1/audit/logs?agent_id={other_agent_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_audit_endpoint_rejects_invalid_key(client):
+    response = client.get(
+        "/api/v1/audit/admin/logs",
+        headers={"X-Admin-Key": "invalid-admin-key"},
+    )
+
+    assert response.status_code == 401
