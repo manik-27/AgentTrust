@@ -1,0 +1,76 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.tokens import (
+    ACCESS_TOKEN_MINUTES,
+    ALLOWED_SCOPES,
+    create_access_token,
+)
+from app.models.agent import Agent
+from app.schemas.auth import ChallengeResponse, VerifyRequest
+from app.services.challenge import ChallengeStore
+from app.services.signature import verify_signature
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+challenge_store = ChallengeStore()
+
+CHALLENGE_TTL = 60
+
+
+@router.post(
+    "/challenge/{agent_id}",
+    response_model=ChallengeResponse,
+)
+def create_challenge(
+    agent_id: str,
+    db: Session = Depends(get_db),
+):
+    agent = db.get(Agent, agent_id)
+
+    if not agent or not agent.is_active:
+        raise HTTPException(status_code=404, detail="Active agent not found")
+
+    challenge = challenge_store.create(agent_id, CHALLENGE_TTL)
+
+    return ChallengeResponse(
+        agent_id=agent_id,
+        challenge=challenge,
+        expires_in=CHALLENGE_TTL,
+    )
+
+
+@router.post("/verify/{agent_id}")
+def verify_agent(
+    agent_id: str,
+    payload: VerifyRequest,
+    db: Session = Depends(get_db),
+):
+    agent = db.get(Agent, agent_id)
+
+    if not agent or not agent.is_active:
+        raise HTTPException(status_code=404, detail="Active agent not found")
+
+    if not challenge_store.consume(agent_id, payload.challenge):
+        raise HTTPException(status_code=401, detail="Invalid or expired challenge")
+
+    message = f"{agent_id}:{payload.challenge}"
+
+    if not verify_signature(agent.public_key, message, payload.signature):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+
+    scopes = payload.scopes or ["agents:read"]
+
+    if not set(scopes).issubset(ALLOWED_SCOPES):
+        raise HTTPException(status_code=422, detail="Unsupported token scope")
+
+    token = create_access_token(agent_id, scopes)
+
+    return {
+        "authenticated": True,
+        "agent_id": agent_id,
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_MINUTES * 60,
+        "scopes": sorted(set(scopes)),
+    }

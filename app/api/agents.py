@@ -1,0 +1,67 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models.agent import Agent
+from app.schemas.agent import AgentCreate, AgentResponse
+
+router = APIRouter(prefix="/agents", tags=["Agents"])
+
+
+@router.post(
+    "/",
+    response_model=AgentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_agent(
+    payload: AgentCreate,
+    db: Session = Depends(get_db),
+):
+    existing = db.scalar(
+        select(Agent).where(Agent.name == payload.name)
+    )
+
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An agent with this name already exists.",
+        )
+
+    agent = Agent(**payload.model_dump())
+    db.add(agent)
+    db.commit()
+    db.refresh(agent)
+    return agent
+
+
+@router.get("/", response_model=list[AgentResponse])
+def list_agents(db: Session = Depends(get_db)):
+    return db.scalars(select(Agent).order_by(Agent.created_at.desc())).all()
+
+
+@router.get("/{agent_id}", response_model=AgentResponse)
+def get_agent(agent_id: str, db: Session = Depends(get_db)):
+    agent = db.get(Agent, agent_id)
+
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent not found.",
+        )
+
+    return agent
+
+
+@router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
+def deactivate_agent(agent_id: str, db: Session = Depends(get_db)):
+    agent = db.get(Agent, agent_id)
+
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent not found.",
+        )
+
+    agent.is_active = False
+    db.commit()
