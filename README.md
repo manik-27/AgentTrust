@@ -41,7 +41,14 @@ AgentTrust is an identity and authentication service for AI agents, built with F
    - `REDIS_URL=redis://localhost:6379/0`
 
 6. Start Redis.
-7. Start the API: `uvicorn app.main:app --reload`
+7. Apply database migrations: `python -m alembic upgrade head`
+8. Start the API: `uvicorn app.main:app --reload`
+
+## Database Migrations
+
+- Apply pending migrations: `python -m alembic upgrade head`
+- Check current revision: `python -m alembic current`
+- Check schema consistency: `python -m alembic check`
 
 ## API Documentation
 
