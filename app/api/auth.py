@@ -8,6 +8,7 @@ from app.core.tokens import (
     create_access_token,
 )
 from app.models.agent import Agent
+from app.models.audit_log import AuditLog
 from app.schemas.auth import ChallengeResponse, VerifyRequest
 from app.services.challenge import ChallengeStore, get_challenge_store
 from app.services.signature import verify_signature
@@ -15,6 +16,24 @@ from app.services.signature import verify_signature
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 CHALLENGE_TTL = 60
+
+
+def record_auth_event(
+    db: Session,
+    event_type: str,
+    agent_id: str,
+    success: bool,
+    details: str,
+):
+    db.add(
+        AuditLog(
+            event_type=event_type,
+            agent_id=agent_id,
+            success=success,
+            details=details,
+        )
+    )
+    db.commit()
 
 
 @router.post(
@@ -27,10 +46,23 @@ def create_challenge(
     challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
+
     if not agent or not agent.is_active:
-        raise HTTPException(status_code=404, detail="Active agent not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Active agent not found",
+        )
 
     challenge = challenge_store.create(agent_id, CHALLENGE_TTL)
+
+    record_auth_event(
+        db,
+        "auth.challenge_created",
+        agent_id,
+        True,
+        "Authentication challenge created",
+    )
+
     return ChallengeResponse(
         agent_id=agent_id,
         challenge=challenge,
@@ -46,21 +78,70 @@ def verify_agent(
     challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
+
     if not agent or not agent.is_active:
-        raise HTTPException(status_code=404, detail="Active agent not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Active agent not found",
+        )
 
     if not challenge_store.consume(agent_id, payload.challenge):
-        raise HTTPException(status_code=401, detail="Invalid or expired challenge")
+        record_auth_event(
+            db,
+            "auth.challenge_rejected",
+            agent_id,
+            False,
+            "Invalid, expired, or previously used challenge",
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired challenge",
+        )
 
     message = f"{agent_id}:{payload.challenge}"
-    if not verify_signature(agent.public_key, message, payload.signature):
-        raise HTTPException(status_code=401, detail="Invalid signature")
+
+    if not verify_signature(
+        agent.public_key,
+        message,
+        payload.signature,
+    ):
+        record_auth_event(
+            db,
+            "auth.signature_rejected",
+            agent_id,
+            False,
+            "Authentication signature verification failed",
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid signature",
+        )
 
     scopes = payload.scopes or ["agents:read"]
+
     if not set(scopes).issubset(ALLOWED_SCOPES):
-        raise HTTPException(status_code=422, detail="Unsupported token scope")
+        record_auth_event(
+            db,
+            "auth.scope_rejected",
+            agent_id,
+            False,
+            "Unsupported token scope requested",
+        )
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported token scope",
+        )
 
     token = create_access_token(agent_id, scopes)
+
+    record_auth_event(
+        db,
+        "auth.succeeded",
+        agent_id,
+        True,
+        "Agent authenticated successfully",
+    )
+
     return {
         "authenticated": True,
         "agent_id": agent_id,
