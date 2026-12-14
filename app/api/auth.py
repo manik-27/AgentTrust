@@ -14,7 +14,6 @@ from app.services.challenge import ChallengeStore, get_challenge_store
 from app.services.signature import verify_signature
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-
 CHALLENGE_TTL = 60
 
 
@@ -46,7 +45,6 @@ def create_challenge(
     challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
-
     if not agent or not agent.is_active:
         raise HTTPException(
             status_code=404,
@@ -54,7 +52,6 @@ def create_challenge(
         )
 
     challenge = challenge_store.create(agent_id, CHALLENGE_TTL)
-
     record_auth_event(
         db,
         "auth.challenge_created",
@@ -78,7 +75,6 @@ def verify_agent(
     challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
-
     if not agent or not agent.is_active:
         raise HTTPException(
             status_code=404,
@@ -99,7 +95,6 @@ def verify_agent(
         )
 
     message = f"{agent_id}:{payload.challenge}"
-
     if not verify_signature(
         agent.public_key,
         message,
@@ -117,23 +112,21 @@ def verify_agent(
             detail="Invalid signature",
         )
 
-    scopes = payload.scopes or ["agents:read"]
-
+    scopes = agent.scopes or ["agents:read"]
     if not set(scopes).issubset(ALLOWED_SCOPES):
         record_auth_event(
             db,
             "auth.scope_rejected",
             agent_id,
             False,
-            "Unsupported token scope requested",
+            "Stored agent permissions contain unsupported scopes",
         )
         raise HTTPException(
-            status_code=422,
-            detail="Unsupported token scope",
+            status_code=500,
+            detail="Agent permissions are misconfigured",
         )
 
     token = create_access_token(agent_id, scopes)
-
     record_auth_event(
         db,
         "auth.succeeded",

@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import settings
 from app.core.database import Base, get_db
 from app.main import app
 from app.services.challenge import ChallengeStore, get_challenge_store
@@ -46,7 +47,10 @@ def client():
     )
 
     try:
-        with TestClient(app) as test_client:
+        with TestClient(
+            app,
+            headers={"X-Admin-Key": settings.ADMIN_API_KEY},
+        ) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
