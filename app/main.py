@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.agents import router as agents_router
+from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.protected import router as protected_router
 from app.core.config import settings
@@ -24,6 +25,7 @@ app = FastAPI(
 )
 
 app.include_router(agents_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(protected_router, prefix="/api/v1")
 
