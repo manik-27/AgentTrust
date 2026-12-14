@@ -7,13 +7,10 @@ from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.protected import router as protected_router
 from app.core.config import settings
-from app.core.database import Base, engine
-from app.models import Agent, AuditLog
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
     yield
 
 
@@ -32,4 +29,7 @@ app.include_router(protected_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 def health_check():
-    return {"status": "healthy", "service": settings.APP_NAME}
+    return {
+        "status": "healthy",
+        "service": settings.APP_NAME,
+    }
