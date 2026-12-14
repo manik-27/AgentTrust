@@ -9,11 +9,10 @@ from app.core.tokens import (
 )
 from app.models.agent import Agent
 from app.schemas.auth import ChallengeResponse, VerifyRequest
-from app.services.challenge import ChallengeStore
+from app.services.challenge import ChallengeStore, get_challenge_store
 from app.services.signature import verify_signature
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-challenge_store = ChallengeStore()
 
 CHALLENGE_TTL = 60
 
@@ -25,14 +24,13 @@ CHALLENGE_TTL = 60
 def create_challenge(
     agent_id: str,
     db: Session = Depends(get_db),
+    challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
-
     if not agent or not agent.is_active:
         raise HTTPException(status_code=404, detail="Active agent not found")
 
     challenge = challenge_store.create(agent_id, CHALLENGE_TTL)
-
     return ChallengeResponse(
         agent_id=agent_id,
         challenge=challenge,
@@ -45,9 +43,9 @@ def verify_agent(
     agent_id: str,
     payload: VerifyRequest,
     db: Session = Depends(get_db),
+    challenge_store: ChallengeStore = Depends(get_challenge_store),
 ):
     agent = db.get(Agent, agent_id)
-
     if not agent or not agent.is_active:
         raise HTTPException(status_code=404, detail="Active agent not found")
 
@@ -55,17 +53,14 @@ def verify_agent(
         raise HTTPException(status_code=401, detail="Invalid or expired challenge")
 
     message = f"{agent_id}:{payload.challenge}"
-
     if not verify_signature(agent.public_key, message, payload.signature):
         raise HTTPException(status_code=401, detail="Invalid signature")
 
     scopes = payload.scopes or ["agents:read"]
-
     if not set(scopes).issubset(ALLOWED_SCOPES):
         raise HTTPException(status_code=422, detail="Unsupported token scope")
 
     token = create_access_token(agent_id, scopes)
-
     return {
         "authenticated": True,
         "agent_id": agent_id,

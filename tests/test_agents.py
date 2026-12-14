@@ -1,4 +1,5 @@
 import pytest
+import fakeredis
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
@@ -8,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.main import app
+from app.services.challenge import ChallengeStore, get_challenge_store
 
 test_engine = create_engine(
     "sqlite://",
@@ -53,9 +55,18 @@ app.dependency_overrides[get_db] = override_get_db
 @pytest.fixture()
 def client():
     Base.metadata.create_all(bind=test_engine)
-    with TestClient(app) as test_client:
-        yield test_client
-    Base.metadata.drop_all(bind=test_engine)
+    fake_challenge_store = ChallengeStore(
+        fakeredis.FakeRedis(decode_responses=True)
+    )
+    app.dependency_overrides[get_challenge_store] = (
+        lambda: fake_challenge_store
+    )
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_challenge_store, None)
+        Base.metadata.drop_all(bind=test_engine)
 
 
 def test_health_endpoint(client):
