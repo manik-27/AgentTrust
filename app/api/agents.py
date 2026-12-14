@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.agent import Agent
+from app.models.audit_log import AuditLog
 from app.schemas.agent import AgentCreate, AgentResponse
 
 router = APIRouter(prefix="/agents", tags=["Agents"])
@@ -30,6 +31,17 @@ def register_agent(
 
     agent = Agent(**payload.model_dump())
     db.add(agent)
+    db.flush()
+
+    db.add(
+        AuditLog(
+            event_type="agent.registered",
+            agent_id=agent.id,
+            success=True,
+            details="Agent registered successfully",
+        )
+    )
+
     db.commit()
     db.refresh(agent)
     return agent
@@ -37,7 +49,9 @@ def register_agent(
 
 @router.get("/", response_model=list[AgentResponse])
 def list_agents(db: Session = Depends(get_db)):
-    return db.scalars(select(Agent).order_by(Agent.created_at.desc())).all()
+    return db.scalars(
+        select(Agent).order_by(Agent.created_at.desc())
+    ).all()
 
 
 @router.get("/{agent_id}", response_model=AgentResponse)
@@ -64,4 +78,14 @@ def deactivate_agent(agent_id: str, db: Session = Depends(get_db)):
         )
 
     agent.is_active = False
+
+    db.add(
+        AuditLog(
+            event_type="agent.deactivated",
+            agent_id=agent.id,
+            success=True,
+            details="Agent deactivated successfully",
+        )
+    )
+
     db.commit()

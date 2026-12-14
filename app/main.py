@@ -7,7 +7,7 @@ from app.api.auth import router as auth_router
 from app.api.protected import router as protected_router
 from app.core.config import settings
 from app.core.database import Base, engine
-from app.models.agent import Agent
+from app.models import Agent, AuditLog
 
 
 @asynccontextmanager
